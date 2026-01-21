@@ -1,0 +1,5 @@
+[2026-01-21 03:48:51] [INFO] 步骤2: 阅读代码
+[2026-01-21 03:48:51] [INFO] 识别到Node.js项目，使用fastmcp SDK
+[2026-01-21 03:49:25] [INFO] 步骤3: 本地测试
+[2026-01-21 03:49:25] [INFO] 修改package.json：name=@iflow-mcp/eyaltoledano-instagram-dm-mcp, bin=iflow-mcp-eyaltoledano-instagram-dm-mcp
+[2026-01-21 03:58:13] [INFO] 本地测试成功：发现3个工具(read_dms, send_dm, health_check)

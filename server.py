@@ -1,5 +1,4 @@
 from fastmcp import FastMCP
-import instagrapi
 import json
 import os
 import sys
@@ -18,15 +17,11 @@ logging.basicConfig(
 # Version information
 VERSION = "1.3.5"
 
-# Force all stdout to go to stderr
-# This is to prevent any accidental print statements from breaking the MCP protocol
-sys.stdout = sys.stderr
-
 # Track startup time
 startup_time = time.time()
 
 # Initialize the MCP server
-mcp = FastMCP("InstagramDM", version=VERSION, dependencies=["instagrapi"])
+mcp = FastMCP("InstagramDM", version=VERSION)
 
 # Load Instagram credentials from environment variables or cookie file
 cookies = {}
@@ -59,19 +54,25 @@ elif os.path.exists("instagram_cookies.json"):
     except json.JSONDecodeError:
         logging.error("instagram_cookies.json is not valid JSON")
 
-# Initialize Instagram client
-client = instagrapi.Client()
-try:
-    # Handle the cookies dict correctly
-    if cookies and 'sessionid' in cookies:
-        sessionid = cookies.get('sessionid')
-        client.login_by_sessionid(sessionid)
-        logging.info("Successfully logged in with session ID")
-    else:
-        logging.warning("No valid Instagram session found. You need to set cookies.")
-except Exception as e:
-    logging.error(f"Failed to initialize Instagram client: {e}")
-    # Continue without raising to allow server to start
+# Initialize Instagram client (lazy initialization)
+client = None
+
+def get_client():
+    global client
+    if client is None:
+        try:
+            import instagrapi
+            client = instagrapi.Client()
+            # Handle the cookies dict correctly
+            if cookies and 'sessionid' in cookies:
+                sessionid = cookies.get('sessionid')
+                client.login_by_sessionid(sessionid)
+                logging.info("Successfully logged in with session ID")
+            else:
+                logging.warning("No valid Instagram session found. You need to set cookies.")
+        except Exception as e:
+            logging.error(f"Failed to initialize Instagram client: {e}")
+    return client
 
 # Tool: Read recent DMs
 @mcp.tool()
@@ -85,7 +86,10 @@ def read_dms(limit: int = 10) -> Dict[str, Any]:
         dict: List of messages with sender, text, and timestamp
     """
     try:
-        inbox = client.direct_threads(amount=limit)
+        cl = get_client()
+        if cl is None:
+            return {"status": "error", "message": "Instagram client not initialized"}
+        inbox = cl.direct_threads(amount=limit)
         messages = []
         for thread in inbox:
             thread_info = {
@@ -129,8 +133,11 @@ def send_dm(username: str, message: str) -> Dict[str, Any]:
     if not username or not message:
         return {"status": "error", "message": "Username and message are required"}
     try:
-        recipient_id = client.user_id_from_username(username)
-        result = client.direct_send(message, [recipient_id])
+        cl = get_client()
+        if cl is None:
+            return {"status": "error", "message": "Instagram client not initialized"}
+        recipient_id = cl.user_id_from_username(username)
+        result = cl.direct_send(message, [recipient_id])
         logging.info(f"Successfully sent DM to {username}")
         return {"status": "success", "message": f"Sent DM to {username}"}
     except Exception as e:
@@ -155,7 +162,8 @@ def get_greeting(name: str) -> str:
 def health_check() -> Dict[str, str]:
     """Check the server's health status."""
     # Simplified health check to avoid potential issues
-    is_logged_in = hasattr(cl, 'user_id') and cl.user_id is not None
+    cl = get_client()
+    is_logged_in = cl is not None and hasattr(cl, 'user_id') and cl.user_id is not None
     
     result = {
         "status": "healthy",
@@ -166,7 +174,8 @@ def health_check() -> Dict[str, str]:
     
     logging.info(f"Health check completed with status: {result['status']}")
     return result
+
 if __name__ == "__main__":
     # Run the MCP server
     logging.info("Starting Instagram DM MCP Server...")
-    mcp.run()
+    mcp.run(transport="stdio", show_banner=False)
